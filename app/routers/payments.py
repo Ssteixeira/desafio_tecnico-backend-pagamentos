@@ -1,11 +1,17 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-
 from app.db.models import Payment
 from app.db.session import get_db
+from app.gateways.base import GatewayError, GatewayTimeout
+from app.gateways.pagsmile import PagsmileGateway
 from app.schemas.payment import ErrorOut, PaymentCreate, PaymentOut
+from app.services import payment_service
 
 router = APIRouter(prefix="/payments", tags=["Pagamentos"])
+
+
+def get_gateway():
+    return PagsmileGateway()
 
 
 @router.post(
@@ -16,20 +22,20 @@ router = APIRouter(prefix="/payments", tags=["Pagamentos"])
     responses={
         422: {"description": "Dados inválidos"},
         502: {"model": ErrorOut, "description": "Falha no gateway de pagamento"},
+        504: {"model": ErrorOut, "description": "Gateway de pagamento não respondeu a tempo"},
     },
 )
-def create_payment(data: PaymentCreate, db: Session = Depends(get_db)):
-    payment = Payment(
-        description=data.description,
-        amount=data.amount,
-        customer_name=data.customer_name,
-        customer_email=data.customer_email,
-        customer_document=data.customer_document,
-    )
-    db.add(payment)
-    db.commit()
-    db.refresh(payment)
-    return payment
+def create_payment(
+    data: PaymentCreate,
+    db: Session = Depends(get_db),
+    gateway=Depends(get_gateway),
+):
+    try:
+        return payment_service.create_payment(db, data, gateway)
+    except GatewayTimeout as exc:
+        raise HTTPException(status_code=504, detail=str(exc))
+    except GatewayError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
 
 
 @router.get(
