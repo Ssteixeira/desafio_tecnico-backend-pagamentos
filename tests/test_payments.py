@@ -95,3 +95,10 @@ def test_gateway_timeout_returns_504(client):
     app.dependency_overrides[get_gateway] = lambda: FailingGateway(GatewayTimeout("demorou"))
     response = client.post("/payments", json=VALID_PAYLOAD)
     assert response.status_code == 504
+
+def test_list_payments_filter_by_status(client):
+    client.post("/payments", json=VALID_PAYLOAD)
+    assert len(client.get("/payments").json()) == 1
+    assert len(client.get("/payments?status=PROCESSING").json()) == 1
+    assert client.get("/payments?status=PAID").json() == []
+    assert client.get("/payments?status=INVALID").status_code == 422
